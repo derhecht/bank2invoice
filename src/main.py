@@ -109,6 +109,10 @@ def main():
             # Optionale Logik für "no_match" - meistens einfach ignorieren, da es private Buchungen sein können
             logger.debug(f"Kein Match für {tx['amount']} EUR von {tx['payee_name']}")
 
+    report_ambiguous(ambiguous_matches, config)
+
+
+def report_ambiguous(ambiguous_matches, config):
     # Benachrichtigung bei Problemen
     if ambiguous_matches and config.get('notifications'):
         logger.debug("Folgende Bankumsätze konnten nicht automatisch zugeordnet werden:")
@@ -122,6 +126,7 @@ def main():
             body += "\n".join(ambiguous_matches)
 
             send_email(subject, body, notif_cfg['email'], notif_cfg['smtp'])
+
 
 if __name__ == "__main__":
     main()

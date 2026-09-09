@@ -5,6 +5,8 @@ import logging
 from datetime import datetime
 from .base import BankConnector
 
+APPLICATION_JSON = "application/json"
+
 logger = logging.getLogger(__name__)
 
 class ComdirectRESTConnector(BankConnector):
@@ -30,8 +32,8 @@ class ComdirectRESTConnector(BankConnector):
 
     def _get_headers(self, with_auth=True):
         headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
+            "Accept": APPLICATION_JSON,
+            "Content-Type": APPLICATION_JSON,
             "x-http-request-info": json.dumps(self._get_request_info(), separators=(',', ':'))
         }
         if with_auth and self.access_token:
@@ -50,7 +52,7 @@ class ComdirectRESTConnector(BankConnector):
         }
         headers = {
             "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json"
+            "Accept": APPLICATION_JSON
         }
         
         try:
@@ -65,7 +67,7 @@ class ComdirectRESTConnector(BankConnector):
             logger.debug("Erster OAuth2 Access Token erhalten.")
             return True
         except Exception as e:
-            logger.error(f"Verbindungsfehler bei Authentifizierung: {str(e)}")
+            logger.exception(f"Verbindungsfehler bei Authentifizierung: {str(e)}")
             return False
 
     def _secondary_authenticate(self):
@@ -94,7 +96,7 @@ class ComdirectRESTConnector(BankConnector):
             logger.info("Finaler Banking Access Token erhalten.")
             return True
         except Exception as e:
-            logger.error(f"Verbindungsfehler bei cd_secondary Authentifizierung: {str(e)}")
+            logger.exception(f"Verbindungsfehler bei cd_secondary Authentifizierung: {str(e)}")
             return False
 
     def _get_validated_session(self):
@@ -131,20 +133,8 @@ class ComdirectRESTConnector(BankConnector):
             val_resp = self.session.post(val_url, json=val_body, headers=self._get_headers())
             
             if val_resp.status_code == 201:
-                challenge_id = None
-                # Comdirect sendet TAN-Info oft in x-once-authentication-info (JSON)
-                auth_info = val_resp.headers.get("x-once-authentication-info")
-                if auth_info:
-                    try:
-                        info = json.loads(auth_info)
-                        challenge_id = info.get("id")
-                        print(f"\n--- TAN ERFORDERLICH (REST API) ---")
-                        print(f"Typ: {info.get('typ')}")
-                        if info.get('challenge'):
-                            print(f"Challenge: {info.get('challenge')}")
-                    except:
-                        pass
-                
+                challenge_id = self.get_challenge_id(val_resp)
+
                 tan = input("Bitte TAN eingeben: ")
                 
                 # 4. TAN absenden
@@ -171,9 +161,22 @@ class ComdirectRESTConnector(BankConnector):
             else:
                 logger.error(f"Konnte Validierung nicht einleiten: {val_resp.status_code}")
         except Exception as e:
-            logger.error(f"Fehler während SCA-Prozess: {str(e)}")
+            logger.exception(f"Fehler während SCA-Prozess: {str(e)}")
         
         return None
+
+    def get_challenge_id(self, val_resp) -> Any:
+        challenge_id = None
+        # Comdirect sendet TAN-Info oft in x-once-authentication-info (JSON)
+        auth_info = val_resp.headers.get("x-once-authentication-info")
+        if auth_info:
+            info = json.loads(auth_info)
+            challenge_id = info.get("id")
+            print("\n--- TAN ERFORDERLICH (REST API) ---")
+            print(f"Typ: {info.get('typ')}")
+            if info.get('challenge'):
+                print(f"Challenge: {info.get('challenge')}")
+        return challenge_id
 
     def get_transactions(self, start_date, end_date):
         """
@@ -251,5 +254,5 @@ class ComdirectRESTConnector(BankConnector):
                     })
             return transactions
         except Exception as e:
-            logger.error(f"Allgemeiner Fehler beim Abrufen der Bankumsätze (REST): {str(e)}")
+            logger.exception(f"Allgemeiner Fehler beim Abrufen der Bankumsätze (REST): {str(e)}")
             return []

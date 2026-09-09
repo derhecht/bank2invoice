@@ -24,7 +24,6 @@ class Matcher:
         amount = tx['amount']
         purpose = tx.get('purpose', '') or ''
         payee_name = tx.get('payee_name', '') or ''
-        payee_iban = tx.get('payee_iban', '') or ''
 
         # 1. Versuch: Exakter Betrag + Rechnungsnummer im Verwendungszweck
         potential_invoices = [inv for inv in self.invoices if float(inv['total']) == amount]

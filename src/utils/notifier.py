@@ -22,5 +22,5 @@ def send_email(subject, body, to_email, smtp_config):
             logger.info(f"E-Mail versendet an {to_email}")
             return True
     except Exception as e:
-        logger.error(f"Fehler beim E-Mail-Versand: {str(e)}")
+        logger.exception(f"Fehler beim E-Mail-Versand: {str(e)}")
         return False
