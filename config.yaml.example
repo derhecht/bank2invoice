@@ -1,0 +1,28 @@
+# Zoho Invoice API Zugangsdaten
+zoho:
+  org_id: "123456789"
+  client_id: "1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+  client_secret: "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+  refresh_token: "1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+  base_url: "https://www.zohoapis.eu/invoice/v3" # oder .com / .in je nach Region
+  auth_url: "https://accounts.zoho.eu/oauth/v2/token"
+
+# Bank Zugangsdaten
+bank:
+  type: "comdirect"
+  client_id: "IHR_CLIENT_ID" # Aus dem Comdirect Developer Portal
+  client_secret: "IHR_CLIENT_SECRET" # Aus dem Comdirect Developer Portal
+  user_id: "IHRE_KUNDENNUMMER"
+  pin: "IHR_PIN"
+
+# Benachrichtigungen bei Unklarheiten
+notifications:
+  email: "ihre-email@beispiel.de"
+  smtp:
+    enable: false
+    host: "smtp.beispiel.de"
+    port: 587
+    user: "smtp-user"
+    password: "smtp-password"
+    use_tls: true
+    from_email: "bank2invoice@beispiel.de"
