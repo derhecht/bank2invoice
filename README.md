@@ -34,8 +34,10 @@ python src/main.py
 
 Optionaler Zeitraum (z.B. 30 Tage):
 ```bash
-python src/main.py --days 30
+python3 src/main.py --days 365
 ```
+
+Die abgerufenen Bankumsätze werden vor dem Matching in `transactions.csv` im selben Verzeichnis wie `bank2invoice.log` gespeichert. Die Datei wird bei jedem Lauf überschrieben und enthält auch die vollständigen Rohdaten der Bank; behandeln Sie sie daher vertraulich.
 
 ## Automatisierung (Cronjob)
 

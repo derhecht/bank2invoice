@@ -2,6 +2,9 @@ import requests
 import uuid
 import json
 import logging
+import time
+import random
+from typing import Any
 from datetime import datetime
 from .base import BankConnector
 
@@ -187,19 +190,25 @@ class ComdirectRESTConnector(BankConnector):
                 return []
                 
             session_uuid = self._get_validated_session()
-            if not session_uuid:
+            if not session_uuid or not self._secondary_authenticate():
                 return []
-            
-            # Finaler Banking Token via cd_secondary Flow
-            if not self._secondary_authenticate():
-                return []
-                
+
             # Konten abrufen
             acc_url = f"{self.base_url}/api/banking/clients/user/v2/accounts/balances"
-            acc_resp = self.session.get(acc_url, headers=self._get_headers())
             
-            if acc_resp.status_code != 200:
-                logger.error(f"Fehler beim Abrufen der Konten: {acc_resp.status_code}")
+            # Retry für 429 bei Kontenabfrage
+            acc_resp = None
+            for attempt in range(3):
+                acc_resp = self.session.get(acc_url, headers=self._get_headers())
+                if acc_resp.status_code == 429:
+                    wait_time = 2 ** attempt
+                    logger.warning(f"429 Too Many Requests bei Kontenabfrage. Warte {wait_time}s...")
+                    time.sleep(wait_time)
+                    continue
+                break
+
+            if not acc_resp or acc_resp.status_code != 200:
+                logger.error(f"Fehler beim Abrufen der Konten: {acc_resp.status_code if acc_resp else 'No Response'}")
                 return []
                 
             account_balances = acc_resp.json().get("values", [])
@@ -214,45 +223,121 @@ class ComdirectRESTConnector(BankConnector):
             
             logger.info(f"Hole Umsätze für IBAN {iban} von {start_date} bis {end_date}...")
 
-            #todo from und to gibs nicht - muss anders gehen
-
             # Umsätze abrufen
             tx_url = f"{self.base_url}/api/banking/v1/accounts/{account_id}/transactions"
-            params = {
-                "fromDate": start_date.isoformat(),
-                "toDate": end_date.isoformat(),
-                "transactionState": "BOOKED"
-            }
-            tx_resp = self.session.get(tx_url, params=params, headers=self._get_headers())
             
-            if tx_resp.status_code != 200:
-                logger.error(f"Fehler beim Abrufen der Umsätze: {tx_resp.status_code}")
-                return []
-                
-            raw_transactions = tx_resp.json().get("values", [])
             transactions = []
+            paging_first = 0
+            has_more = True
+
+            self.fill_transactions(end_date, has_more, paging_first, start_date, transactions, tx_url)
             
-            for tx in raw_transactions:
-                amount_data = tx.get("amount", {})
-                amount = float(amount_data.get("value", 0))
-                
-                # Nur Haben-Buchungen (Geldeingang)
-                if amount > 0:
-                    # Versuche Name und IBAN des Absenders zu extrahieren
-                    remitter = tx.get("remitter", {})
-                    payee_name = remitter.get("holderName", "Unbekannt")
-                    payee_iban = remitter.get("iban", "")
-                    
-                    transactions.append({
-                        'amount': amount,
-                        'currency': amount_data.get("unit"),
-                        'date': tx.get("bookingDate"),
-                        'payee_name': payee_name,
-                        'payee_iban': payee_iban,
-                        'purpose': tx.get("remittanceInfo", "").replace("\n", " "),
-                        'raw': tx
-                    })
             return transactions
         except Exception as e:
             logger.exception(f"Allgemeiner Fehler beim Abrufen der Bankumsätze (REST): {str(e)}")
             return []
+
+    def fill_transactions(self, end_date, has_more, paging_first, start_date, transactions, tx_url):
+        while has_more:
+            params = {
+                "paging-first": paging_first,
+                "transactionState": "BOOKED"
+            }
+
+            time.sleep(1.5 ** random.randint(1, 5) + 1)
+
+            # Retry-Logik für 429 Fehler
+            max_retries = 5
+            for attempt in range(max_retries):
+                tx_resp = self.session.get(tx_url, params=params, headers=self._get_headers())
+                if tx_resp.status_code == 429:
+                    wait_time = 1.5 ** attempt + 1
+                    logger.warning(f"429 Too Many Requests beim Abrufen der Umsätze. Warte {wait_time:.1f}s (Versuch {attempt + 1}/{max_retries})...")
+                    time.sleep(wait_time)
+                    continue
+                break
+
+            if tx_resp.status_code != 200:
+                logger.error(f"Fehler beim Abrufen der Umsätze: {tx_resp.status_code}")
+                break
+
+            data = tx_resp.json()
+            raw_transactions = data.get("values", [])
+
+            if not raw_transactions:
+                break
+
+            has_more = self.filter_transactions(end_date, has_more, raw_transactions, start_date, transactions)
+
+            if has_more:
+                paging_info = data.get("paging", {})
+                matches = paging_info.get("matches", 0)
+                paging_first += len(raw_transactions)
+
+                if paging_first >= matches:
+                    has_more = False
+
+    def filter_transactions(self, end_date, has_more, raw_transactions, start_date, transactions) -> Any:
+        for tx in raw_transactions:
+            booking_date_data = tx.get("bookingDate")
+            if not booking_date_data:
+                continue
+
+            if isinstance(booking_date_data, dict):
+                booking_date_str = booking_date_data.get("date")
+            else:
+                booking_date_str = booking_date_data
+
+            if not booking_date_str:
+                continue
+
+            booking_date = datetime.strptime(booking_date_str, "%Y-%m-%d").date()
+
+            # Da absteigend sortiert: Wenn Datum < start_date, sind wir fertig
+            if booking_date < start_date:
+                has_more = False
+                break
+
+            # Nur innerhalb des Zeitraums (end_date inclusive)
+            if booking_date > end_date:
+                has_more = False
+                break
+
+            amount_data = tx.get("amount")
+            if isinstance(amount_data, dict):
+                amount = float(amount_data.get("value", 0))
+            else:
+                # Fallback für den Fall, dass amount direkt ein String oder Zahl ist
+                try:
+                    amount = float(amount_data)
+                except (TypeError, ValueError):
+                    amount = 0
+
+            # Nur Haben-Buchungen (Geldeingang)
+            if amount < 0:
+                continue
+
+            payee_iban, payee_name = self.get_payer_info(tx)
+
+            transactions.append({
+                'amount': amount,
+                'currency': amount_data.get("unit") if isinstance(amount_data, dict) else None,
+                'date': booking_date_str,
+                'payee_name': payee_name,
+                'payee_iban': payee_iban,
+                'purpose': tx.get("remittanceInfo", "").replace("\n", " "),
+                'raw': tx
+            })
+        return has_more
+
+    def get_payer_info(self, tx) -> Any:
+        # Versuche Name und IBAN des Absenders zu extrahieren
+        remitter = tx.get("remitter")
+        if isinstance(remitter, dict):
+            payee_name = remitter.get("holderName", "Unbekannt")
+            payee_iban = remitter.get("iban", "")
+        else:
+            # Fallback falls remitter direkt ein String oder anders strukturiert ist
+            payee_name = str(remitter) if remitter else "Unbekannt"
+            payee_iban = ""
+        return payee_iban, payee_name

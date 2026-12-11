@@ -44,7 +44,7 @@ class ZohoClient:
         Holt alle offenen (unpaid oder overdue) Rechnungen.
         """
         invoices = []
-        for status in ["unpaid", "overdue"]:
+        for status in ["unpaid"]:
             url = f"{self.base_url}/invoices"
             response = requests.get(url, headers=self.headers, params={"status": status})
             if response.status_code == 200:

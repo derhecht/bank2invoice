@@ -1,24 +1,52 @@
-import yaml
-import logging
 import argparse
+import csv
+import json
+import logging
+import os
 from datetime import datetime, timedelta
+import yaml
 from zoho.client import ZohoClient
 from bank.comdirect import ComdirectRESTConnector
 from logic.matcher import Matcher
 from utils.notifier import send_email
-import os
 from dotenv import load_dotenv
+
+LOG_FILE_PATH = os.path.abspath("bank2invoice.log")
+TRANSACTIONS_CSV_PATH = os.path.join(os.path.dirname(LOG_FILE_PATH), "transactions.csv")
 
 # Logging konfigurieren
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler("bank2invoice.log"),
+        logging.FileHandler(LOG_FILE_PATH),
         logging.StreamHandler()
     ]
 )
 logger = logging.getLogger(__name__)
+
+TRANSACTION_CSV_FIELDS = ["amount", "currency", "date", "payee_name", "payee_iban", "purpose", "raw"]
+
+
+def write_transactions_csv(transactions, output_path=TRANSACTIONS_CSV_PATH):
+    transactions = list(transactions)
+    fieldnames = list(TRANSACTION_CSV_FIELDS)
+    for transaction in transactions:
+        for fieldname in transaction:
+            if fieldname not in fieldnames:
+                fieldnames.append(fieldname)
+
+    with open(output_path, "w", encoding="utf-8", newline="") as csv_file:
+        writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
+        writer.writeheader()
+        for transaction in transactions:
+            row = {
+                fieldname: json.dumps(value, ensure_ascii=False, default=str)
+                if isinstance(value, (dict, list)) else value
+                for fieldname, value in transaction.items()
+            }
+            writer.writerow(row)
+
 
 # Logging auf DEBUG setzen für Diagnose
 #logging.getLogger('urllib3').setLevel(logging.DEBUG)
@@ -76,6 +104,7 @@ def main():
     start_date = end_date - timedelta(days=args.days)
     transactions = bank.get_transactions(start_date, end_date)
     logger.info(f"{len(transactions)} neue Haben-Buchungen bei der Bank gefunden.")
+    write_transactions_csv(transactions, TRANSACTIONS_CSV_PATH)
 
     # Matching
     matcher = Matcher(invoices)

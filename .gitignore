@@ -8,4 +8,6 @@ ENV/
 env/
 .idea/
 *.log
+transactions.csv
 config.yaml
+/*.iml
